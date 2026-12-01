@@ -1,0 +1,47 @@
+{
+  "name": "n8n-nodes-gnopulse",
+  "version": "0.1.0",
+  "description": "GnoPulse signed event trigger and read API nodes for n8n",
+  "license": "MIT",
+  "keywords": [
+    "n8n-community-node-package"
+  ],
+  "author": {
+    "name": "jtoba66"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gnopulse/n8n-nodes-gnopulse.git"
+  },
+  "engines": {
+    "node": ">=22.16"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts.mjs",
+    "test": "npm run build && node --test test/*.test.cjs",
+    "prepack": "npm test"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/GnoPulseApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/GnoPulse/GnoPulse.node.js",
+      "dist/nodes/GnoPulseTrigger/GnoPulseTrigger.node.js"
+    ]
+  },
+  "peerDependencies": {
+    "n8n-workflow": ">=2.16.0 <3"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "n8n-workflow": "2.16.0",
+    "typescript": "5.9.3"
+  }
+}
