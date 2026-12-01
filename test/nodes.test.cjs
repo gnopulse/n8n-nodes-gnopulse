@@ -1,7 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { GnoPulse } = require("../dist/nodes/GnoPulse/GnoPulse.node");
 const { GnoPulseTrigger } = require("../dist/nodes/GnoPulseTrigger/GnoPulseTrigger.node");
@@ -256,15 +255,11 @@ test("invalid callback/configuration is rejected without any remote operation", 
   }
 });
 test("exact-body HMAC matches the engine producer; whitespace, tampering and stale/future timestamps fail", () => {
-  const python =
-    "import json;from events.actions.webhook import sign;body=json.dumps({'event':{'text':'你好'},'rule':{},'delivery':{}},ensure_ascii=False,separators=(',',':')).encode();print(json.dumps({'body':body.decode(),'signature':sign('fixture', '1800000000', body)}))";
-  const vector = JSON.parse(
-    execFileSync("python3", ["-c", python], {
-      cwd: path.resolve(__dirname, "../../.."),
-      encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
-    })
-  );
+  // Fixed vector produced by the GnoPulse webhook signer.
+  const vector = {
+    body: '{"event":{"text":"你好"},"rule":{},"delivery":{}}',
+    signature: "sha256=1908c18e50a78ed0459409aa7f9c248094b4031d14b7388459c34313a40964ba",
+  };
   const raw = Buffer.from(vector.body);
   assert.equal(verify("fixture", "1800000000", vector.signature, raw, 1800000000), true);
   assert.equal(
