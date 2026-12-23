@@ -1,13 +1,17 @@
 # GnoPulse for n8n
 
-Unpublished community node package. Includes **GnoPulse Trigger**, for signed engine events, and
-**GnoPulse**, for read-only indexed data. No model provider, wallet signer or chain broadcaster is
-included. Its build and dependencies are separate from the GnoPulse dashboard.
+An [n8n](https://n8n.io) community node package for [GnoPulse](https://gnopulse.xyz), the indexer for gno.land.
 
-## Build and install locally
+- **GnoPulse Trigger** starts a workflow when a GnoPulse rule matches on-chain activity.
+- **GnoPulse** reads blocks, transactions, wallet transfers, token holders and pools.
 
-Use Node 22.16 or newer and an n8n installation providing `n8n-workflow` 2.16.x. Other SDK/host
-versions have not been tested. From this directory:
+The package only reads data. It never signs or broadcasts transactions.
+
+It is not published to npm yet. See [Test status](#test-status).
+
+## Install
+
+Building needs Node 22.16 or newer.
 
 ```sh
 npm ci
@@ -15,117 +19,89 @@ npm test
 npm pack
 ```
 
-This builds `dist/` and a local tarball. In a disposable self-hosted n8n installation, install that
-local tarball in its custom/community-node package location and restart the test host. Follow
-[n8n's manual installation instructions](https://docs.n8n.io/integrations/community-nodes/installation/manual-install/).
-There is no published npm package or verified-community-node listing yet. Do not run `npm publish`
-as part of this queue. Root `npm test` does not run this independent package; run both explicitly.
+Install the tarball on a self-hosted n8n, then restart it:
+
+```sh
+mkdir -p ~/.n8n/nodes && cd ~/.n8n/nodes
+npm install /path/to/n8n-nodes-gnopulse-0.1.0.tgz --omit=dev --omit=peer --legacy-peer-deps --ignore-scripts
+```
 
 ## Credential
 
-Create **GnoPulse API**, choose Mainnet or Onyx, and enter a key for that network. The key is a
-password field in n8n credentials. Destination URLs are fixed to `https://gnopulse.xyz` and
-`https://gnopulse.xyz/onyx`; node parameters cannot redirect the credential elsewhere. HTTP
-redirects are disabled. API error details are reduced to a status and local guidance, never a
-request object containing credentials.
+Create a **GnoPulse API** credential, choose Mainnet or Onyx and enter an API key. The key is only ever sent to `https://gnopulse.xyz`.
 
-Hosted API calls consume the normal account usage quota/credits; event deliveries also use tier limits.
+Deactivate a trigger before changing its key or network. The endpoint and rule belong to the key that created them, and another key cannot delete them.
 
-Keys own their event resources according to the deployed API's ownership rules. Wallet-console
-resources may be in a different scope. Deactivate the trigger **before** changing its network/key.
-A credential change cannot adopt, decrypt or delete the old registration automatically.
+## Trigger
 
-## Trigger quickstart
+n8n needs a public HTTPS webhook URL. GnoPulse does not deliver to localhost or private networks.
 
-1. Configure your n8n instance with a reachable public HTTPS webhook URL. GnoPulse checks that
-   the destination resolves only to public addresses; localhost and private networks do not work.
-2. Add GnoPulse Trigger and select the credential.
-3. Enter a template name from `GET /api/v2/events/templates` and a JSON parameter object. For
-   example, `address_activity` takes `{"address":"YOUR_GNO_ADDRESS"}`. The registry is the
-   authority; this package does not assume later queue templates are already deployed.
-4. Activate. The node creates one endpoint and one template rule. The endpoint and rule use a
-   random `n8n:<uuid>` marker so incomplete activations can be reconciled. The one-time secret is
-   encrypted in workflow node static data using a key derived from the API credential, bound to
-   the endpoint ID. It is never emitted as workflow output or written to a log.
-5. Cause a real matching event or use the endpoint's built-in test. Synthetic tests are verified
-   and acknowledged without starting a workflow by default. For a harmless test workflow, enable
-   **Include Synthetic Test Events** explicitly to see the test payload in n8n. Keep that setting
-   off in workflows with real side effects.
-6. Deactivate to delete the tracked rule and endpoint. Test and production callback URLs have
-   separate registrations, with at most two retained slots. Testing does not delete the active
-   production slot. Changing the public callback URL requires cleaning up the previous slot.
+1. Add **GnoPulse Trigger** and select the credential.
+2. Enter a template name and its parameters. [The template list](https://gnopulse.xyz/api/v2/events/templates) shows what is available. For example, `address_activity` takes `{"address": "g1..."}`.
+3. Activate the workflow. This creates one endpoint and one rule in GnoPulse. Deactivating deletes both.
 
-Each active registration consumes one endpoint and rule under your tier. Free currently permits
-one endpoint, so simultaneous production and manual-test registrations need a tier permitting at
-least two. A 402 is not a successful activation and does not silently replace production resources.
+`functions` is a list of names. `count`, `within_secs` and `absent_for_secs` are whole numbers. Write large raw amounts as strings, because JSON numbers lose precision.
 
-The signed payload emits `event`, `rule` and `delivery`, including raw decimal strings. Signatures
-are HMAC-SHA256 over `timestamp + "." + exact raw_body`, with a five-minute clock tolerance.
-Rotation's comma-separated current/previous signatures are supported. Header event/type/delivery/
-attempt values must agree with the signed body, and the rule must belong to this registration.
-Missing raw bytes, a parsed-object substitute, stale signatures and foreign rules are rejected.
-Keep your n8n host clock accurate. An old event delivered now is valid because the delivery send
-timestamp, not `event.occurred_at`, controls freshness.
+### Rolling window
 
-If your n8n version does not retain a Buffer raw body or provide `readRawBody()`, verification fails
-closed. It never rebuilds JSON to guess the bytes. A malformed encrypted slot does not block a
-valid second slot; if no valid secret remains the node returns unavailable.
+Set **Number of Matches** and **Within Minutes** to start the workflow only after that many matches in that period, at most once per period. Leave both at 0 to start on every match.
 
-### Delivery semantics
+The fields are hidden for `realm_failure_spike` and `realm_event_stops`, which set their own window through their parameters.
 
-Delivery is **at least once**. There is no atomic cross-worker deduplication in n8n workflow static
-data. Deduplicate downstream side effects using a durable unique key on `delivery.id`, scoped to
-this GnoPulse network and endpoint. A retry can arrive after a previous workflow execution already
-performed its effect. Do not describe the trigger as exactly once. No endpoint secret or API key
-is emitted with an event.
+| Access | Endpoints | Rules | Window rules |
+| --- | ---: | ---: | ---: |
+| Free | 1 | 3 | 0 |
+| Credits | 5 | 25 | 5 |
+| Pro | 20 | 200 | 50 |
 
-### Activation failures and cleanup
+Every active trigger uses one endpoint and one rule. Listening for a test event in the editor uses another of each.
 
-There is no API idempotency key for endpoint creation. The node never automatically retries a
-POST whose outcome is uncertain. It preserves known resource IDs and encrypted secret for the
-next deactivation. Partial deletion retains state and safely retries known IDs; 404 means already
-removed. After deleting an endpoint, cleanup also removes owned rules with this exact random
-marker and endpoint target, including a rule whose creation committed before a lost response.
-It never adopts a resource just because its URL matches.
+### Output
 
-If endpoint creation timed out **before returning an ID**, the remote outcome is unknown. Further
-activation/deactivation refuses to guess. Inspect your owned endpoint list with the original key,
-find the exact `n8n:<uuid>` description from the error, and delete any matching endpoint and rule
-through the documented event API. Keep the workflow inactive until this is reconciled, then reset
-its node registration state or replace that inactive trigger node. A known 4xx rejection before
-endpoint creation clears the unused local record. Never repeatedly activate to work around a
-connectivity error. Workflow/static-data backups contain ciphertext and resource metadata and
-should retain normal n8n access controls.
+Each event carries `event`, `rule` and `delivery`, plus `event.window` when the rule has a window.
 
-Do not manually rotate a managed endpoint behind the node. The old stored secret only works
-through the engine's 24-hour grace period. Deactivate/reactivate to issue a fresh registration.
+An event can arrive more than once. Deduplicate side effects by `delivery.id`.
 
-## Read action
+A test sent from GnoPulse is verified but does not start the workflow, unless **Include Test Events** is on.
 
-Operations: blocks, transactions, one transaction, wallet transfers, token holders and pools.
-Each input item produces one complete v2 envelope, paired to that input. Raw amounts remain
-strings, metadata is preserved, and the node performs no hidden all-pages scan.
+### When activation fails
 
-Feed operations use the opaque `before` cursor; pools and holder aggregates use bounded `offset`.
-The page limit is 1 to 100 and offsets are 0 to 100,000. A transaction detail has no pagination.
-Use the API's returned continuation, not a row count as a total. Wrong pagination styles fail
-before a request. Onyx lacks mainnet trading markets; an empty testnet market does not establish
-mainnet data coverage. All action requests are GET. A request error stops that execution; the
-package does not call model providers, submit transactions, create sessions or provision keys.
+The node deletes whatever it created and reports the reason. If it could not confirm the cleanup, the error names an `n8n:<uuid>` marker: delete the endpoint and rule with that name before trying again.
 
-## Tests and upstream interfaces
+n8n activates workflows in the background, so an error can appear shortly after publishing.
 
-`npm test` builds against the real pinned n8n SDK and runs the package's Node tests with mocked
-HTTP/context methods. It covers lifecycle, ownership/network boundaries, uncertain outcomes,
-partial cleanup, exact engine-produced signature bytes, dual signatures, clock tolerance, header
-binding, secret encryption/tampering, raw-body handling, test opt-in and read pagination. No
-production key or actual API request is used. A separate disposable n8n host installation and real
-public webhook receipt are still required before publication.
+## Security
 
-Interface references checked against n8n source commit
-[`75fe21cb66ca614e42f016ec4cd145652845f82b`](https://github.com/n8n-io/n8n/tree/75fe21cb66ca614e42f016ec4cd145652845f82b):
-[trigger lifecycle and raw request context](https://github.com/n8n-io/n8n/blob/75fe21cb66ca614e42f016ec4cd145652845f82b/packages/nodes-base/nodes/Github/GithubTrigger.node.ts),
-[programmatic node structure](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/base-files/structure.md),
-and the [official package starter](https://github.com/n8n-io/n8n-nodes-starter).
-The implementation is original package code, not copied n8n node source. n8n's host and SDK have
-their own licenses; the integration code has the adjacent MIT license.
+- Every delivery is checked against its HMAC-SHA256 signature over the exact request body, with five minutes of clock tolerance. Keep the host clock accurate.
+- The signing secret is stored in the workflow's static data, encrypted with a key derived from the API key.
+- Errors contain the HTTP status only, never the request.
+
+Do not rotate the endpoint secret by hand. Deactivate and activate the workflow instead.
+
+## Read node
+
+Each input item returns one page as `{ data, meta }`. Blocks, transactions and wallet transfers page with **Cursor**, pools and token holders with **Offset**. A page holds up to 100 rows.
+
+## Test status
+
+Last checked on 2026-12-23 with n8n 2.50.19, against the live mainnet API with a free key:
+
+- Installing the package, activating, restarting n8n, and deactivating with full cleanup.
+- Real chain events delivered as they happened, to an active workflow and to the editor's test listener.
+- Refusal of a forged delivery.
+- All six read operations.
+- Refusal of a rolling window on a free key, with nothing left behind.
+
+Not tested on a real host:
+
+- A rolling window that fires, which needs Pro or credits. Sending one was only checked against a local stand-in for the API.
+- The Onyx network.
+- Other n8n versions, queue mode and multiple main instances.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

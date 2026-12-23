@@ -6,9 +6,7 @@
   "keywords": [
     "n8n-community-node-package"
   ],
-  "author": {
-    "name": "jtoba66"
-  },
+  "author": "GnoPulse",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gnopulse/n8n-nodes-gnopulse.git"
@@ -22,9 +20,11 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts.mjs",
+    "build": "rm -rf dist && tsc -p tsconfig.json && node scripts/copy-icons.mjs",
     "test": "npm run build && node --test test/*.test.cjs",
-    "prepack": "npm test"
+    "prepack": "npm test",
+    "lint": "eslint",
+    "lint:fix": "eslint --fix"
   },
   "n8n": {
     "n8nNodesApiVersion": 1,
@@ -40,9 +40,14 @@
     "n8n-workflow": ">=2.16.0 <3"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@stylistic/eslint-plugin": "5.10.0",
     "@types/node": "26.6.6",
+    "eslint": "10.16.0",
+    "eslint-plugin-simple-import-sort": "14.0.0",
     "n8n-workflow": "2.16.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
   },
   "overrides": {
     "lodash": "4.18.1",

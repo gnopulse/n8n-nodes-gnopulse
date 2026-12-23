@@ -1,88 +1,99 @@
-import { createHash } from "node:crypto";
+import { createHash } from 'node:crypto';
+
 import type {
-  IHookFunctions,
-  IWebhookFunctions,
-  IExecuteFunctions,
   ICredentialDataDecryptedObject,
-} from "n8n-workflow";
-export type Context = IHookFunctions | IWebhookFunctions | IExecuteFunctions;
-export class ApiFailure extends Error {
-  constructor(public status: number) {
-    super(
-      `GnoPulse API request failed (HTTP ${status}). Inspect your key, plan and resource state before retrying.`
-    );
+  IDataObject,
+  IExecuteFunctions,
+  IHookFunctions,
+  IHttpRequestMethods,
+  IWebhookFunctions,
+} from 'n8n-workflow';
+
+const ORIGIN = 'https://gnopulse.xyz';
+const REQUEST_TIMEOUT_MS = 15_000;
+
+export type RequestContext = IHookFunctions | IWebhookFunctions | IExecuteFunctions;
+
+export interface ApiResponse<T> {
+  data: T;
+  meta?: IDataObject;
+}
+
+export class ApiError extends Error {
+  constructor(public readonly status: number) {
+    super(`GnoPulse API request failed (HTTP ${status})`);
+    this.name = 'ApiError';
   }
 }
-export function base(credentials: ICredentialDataDecryptedObject): string {
-  if (credentials.network !== "mainnet" && credentials.network !== "onyx")
-    throw new Error("Select Mainnet or Onyx");
-  return "https://gnopulse.xyz" + (credentials.network === "onyx" ? "/onyx" : "");
+
+export function baseUrl(credentials: ICredentialDataDecryptedObject): string {
+  switch (credentials.network) {
+    case 'mainnet':
+      return ORIGIN;
+    case 'onyx':
+      return `${ORIGIN}/onyx`;
+    default:
+      throw new Error('Select Mainnet or Onyx');
+  }
 }
-export function scope(credentials: ICredentialDataDecryptedObject): string {
-  if (typeof credentials.apiKey !== "string" || !credentials.apiKey)
-    throw new Error("GnoPulse API key required");
-  return createHash("sha256")
-    .update(base(credentials) + "\0" + credentials.apiKey)
-    .digest("hex");
+
+// Identifies the owner of a registration without storing the key.
+export function credentialScope(credentials: ICredentialDataDecryptedObject): string {
+  if (typeof credentials.apiKey !== 'string' || !credentials.apiKey) {
+    throw new Error('GnoPulse API key required');
+  }
+  return createHash('sha256')
+    .update(`${baseUrl(credentials)}\0${credentials.apiKey}`)
+    .digest('hex');
 }
-export async function api(
-  ctx: Context,
-  method: "GET" | "POST",
+
+function statusOf(error: unknown): number {
+  const { statusCode, httpCode, response } = error as {
+    statusCode?: number;
+    httpCode?: string;
+    response?: { statusCode?: number; status?: number };
+  };
+  return Number(statusCode || httpCode || response?.statusCode || response?.status || 0);
+}
+
+export async function apiRequest<T>(
+  context: RequestContext,
+  method: IHttpRequestMethods,
   path: string,
-  body?: object,
-  qs?: Record<string, string | number>
-) {
-  if (
-    !path.startsWith("/") ||
-    path.includes("..") ||
-    path.includes("?") ||
-    path.includes("#") ||
-    path.includes("\\")
-  )
-    throw new Error("Invalid API resource");
-  const credentials = await ctx.getCredentials("gnoPulseApi");
-  base(credentials);
+  body?: IDataObject,
+  qs?: IDataObject,
+): Promise<ApiResponse<T>> {
+  if (!path.startsWith('/') || path.includes('..') || /[?#\\]/.test(path)) {
+    throw new Error('Invalid API resource');
+  }
+  const credentials = await context.getCredentials('gnoPulseApi');
+  const url = `${baseUrl(credentials)}/api/v2${path}`;
+
   let response;
   try {
-    response = await ctx.helpers.httpRequestWithAuthentication.call(ctx, "gnoPulseApi", {
+    response = await context.helpers.httpRequestWithAuthentication.call(context, 'gnoPulseApi', {
       method,
-      url: base(credentials) + "/api/v2" + path,
+      url,
       qs,
       body,
       json: true,
-      timeout: 15000,
+      timeout: REQUEST_TIMEOUT_MS,
       disableFollowRedirect: true,
     });
-  } catch (e) {
-    const err = e as {
-      statusCode?: number;
-      httpCode?: string;
-      response?: { statusCode?: number; status?: number };
-    };
-    const status = Number(
-      err.statusCode || err.httpCode || err.response?.statusCode || err.response?.status || 0
-    );
-    // Do not propagate request objects, authorization headers or arbitrary response bodies.
-    throw new ApiFailure(status);
   }
+  catch (error) {
+    // The original error holds the request headers, and with them the key.
+    throw new ApiError(statusOf(error));
+  }
+
   if (
-    !response ||
-    typeof response !== "object" ||
-    Array.isArray(response) ||
-    response.error ||
-    !("data" in response)
-  )
-    throw new ApiFailure(502);
-  return response;
-}
-export const id = (value: string) => {
-  if (!/^(?:end|rul)_[a-zA-Z0-9]+$/.test(value)) throw new Error("Invalid stored resource id");
-  return value;
-};
-export async function remove(ctx: Context, path: string) {
-  try {
-    await api(ctx, "POST", path, {});
-  } catch (e) {
-    if (!(e instanceof ApiFailure && e.status === 404)) throw e;
+    !response
+    || typeof response !== 'object'
+    || Array.isArray(response)
+    || response.error
+    || !('data' in response)
+  ) {
+    throw new ApiError(502);
   }
+  return response;
 }

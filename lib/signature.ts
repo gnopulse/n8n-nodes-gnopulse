@@ -5,51 +5,75 @@ import {
   hkdfSync,
   randomBytes,
   timingSafeEqual,
-} from "node:crypto";
-const purpose = Buffer.from("gnopulse-n8n-webhook-secret-v1");
-function key(apiKey: string) {
-  return Buffer.from(hkdfSync("sha256", Buffer.from(apiKey), purpose, Buffer.alloc(0), 32));
+} from 'node:crypto';
+
+const KEY_SALT = 'gnopulse-n8n-webhook-secret-v1';
+const NONCE_BYTES = 12;
+const TAG_BYTES = 16;
+
+export const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_CLOCK_SKEW_SECS = 300;
+
+// Two while the endpoint secret is being rotated.
+const MAX_SIGNATURES = 2;
+
+function deriveKey(apiKey: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', apiKey, KEY_SALT, '', 32));
 }
-export function seal(secret: string, apiKey: string, endpoint: string) {
-  const nonce = randomBytes(12),
-    cipher = createCipheriv("aes-256-gcm", key(apiKey), nonce);
-  cipher.setAAD(Buffer.from(endpoint));
-  const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString("base64");
+
+export function seal(secret: string, apiKey: string, endpointId: string): string {
+  const nonce = randomBytes(NONCE_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', deriveKey(apiKey), nonce);
+  cipher.setAAD(Buffer.from(endpointId));
+  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString('base64');
 }
-export function unseal(value: string, apiKey: string, endpoint: string) {
-  const bytes = Buffer.from(value, "base64");
-  if (bytes.length < 29) throw new Error("Webhook secret unavailable");
-  const cipher = createDecipheriv("aes-256-gcm", key(apiKey), bytes.subarray(0, 12));
-  cipher.setAAD(Buffer.from(endpoint));
-  cipher.setAuthTag(bytes.subarray(12, 28));
-  return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString("utf8");
+
+export function unseal(sealed: string, apiKey: string, endpointId: string): string {
+  const bytes = Buffer.from(sealed, 'base64');
+  if (bytes.length <= NONCE_BYTES + TAG_BYTES) {
+    throw new Error('Webhook secret unavailable');
+  }
+  const nonce = bytes.subarray(0, NONCE_BYTES);
+  const tag = bytes.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES);
+  const encrypted = bytes.subarray(NONCE_BYTES + TAG_BYTES);
+
+  const decipher = createDecipheriv('aes-256-gcm', deriveKey(apiKey), nonce);
+  decipher.setAAD(Buffer.from(endpointId));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }
+
 export function verify(
   secret: string,
   timestamp: unknown,
   signature: unknown,
-  raw: unknown,
-  now = Date.now() / 1000
-) {
+  rawBody: unknown,
+  now = Date.now() / 1000,
+): boolean {
+  if (!secret || !Buffer.isBuffer(rawBody) || rawBody.length > MAX_BODY_BYTES) {
+    return false;
+  }
+  if (typeof timestamp !== 'string' || !/^\d{1,12}$/.test(timestamp)) {
+    return false;
+  }
+  if (Math.abs(now - Number(timestamp)) > MAX_CLOCK_SKEW_SECS) {
+    return false;
+  }
+  if (typeof signature !== 'string') {
+    return false;
+  }
+
+  const candidates = signature.split(',').map(candidate => candidate.trim());
   if (
-    !Buffer.isBuffer(raw) ||
-    raw.length > 1048576 ||
-    typeof timestamp !== "string" ||
-    !/^\d{1,12}$/.test(timestamp) ||
-    typeof signature !== "string" ||
-    !secret
-  )
+    candidates.length > MAX_SIGNATURES
+    || !candidates.every(candidate => /^sha256=[0-9a-f]{64}$/.test(candidate))
+  ) {
     return false;
-  if (Math.abs(now - Number(timestamp)) > 300) return false;
-  const expected = createHmac("sha256", secret)
-    .update(timestamp + ".")
-    .update(raw)
-    .digest();
-  const candidates = signature.split(",").map((s) => s.trim());
-  if (candidates.length > 2 || !candidates.every((s) => /^sha256=[0-9a-f]{64}$/.test(s)))
-    return false;
+  }
+
+  const expected = createHmac('sha256', secret).update(`${timestamp}.`).update(rawBody).digest();
   return candidates
-    .map((s) => timingSafeEqual(expected, Buffer.from(s.slice(7), "hex")))
-    .some(Boolean);
+    .map(candidate => timingSafeEqual(expected, Buffer.from(candidate.slice(7), 'hex')))
+    .includes(true);
 }
