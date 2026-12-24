@@ -6,8 +6,10 @@ import type {
   IExecuteFunctions,
   IHookFunctions,
   IHttpRequestMethods,
+  INode,
   IWebhookFunctions,
 } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 const ORIGIN = 'https://gnopulse.xyz';
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -19,11 +21,27 @@ export interface ApiResponse<T> {
   meta?: IDataObject;
 }
 
-export class ApiError extends Error {
-  constructor(public readonly status: number) {
-    super(`GnoPulse API request failed (HTTP ${status})`);
-    this.name = 'ApiError';
+function apiError(context: RequestContext, status: number): NodeApiError {
+  return new NodeApiError(context.getNode(), {
+    message: `GnoPulse API request failed (HTTP ${status})`,
+    httpCode: String(status),
+  });
+}
+
+// 0 when the error is not an API response.
+export function apiStatus(error: unknown): number {
+  return error instanceof NodeApiError ? Number(error.httpCode) : 0;
+}
+
+export function toNodeError(
+  node: INode,
+  error: unknown,
+  itemIndex?: number,
+): NodeApiError | NodeOperationError {
+  if (error instanceof NodeApiError) {
+    return error;
   }
+  return new NodeOperationError(node, error as Error, { itemIndex });
 }
 
 export function baseUrl(credentials: ICredentialDataDecryptedObject): string {
@@ -83,7 +101,7 @@ export async function apiRequest<T>(
   }
   catch (error) {
     // The original error holds the request headers, and with them the key.
-    throw new ApiError(statusOf(error));
+    throw apiError(context, statusOf(error));
   }
 
   if (
@@ -93,7 +111,7 @@ export async function apiRequest<T>(
     || response.error
     || !('data' in response)
   ) {
-    throw new ApiError(502);
+    throw apiError(context, 502);
   }
   return response;
 }

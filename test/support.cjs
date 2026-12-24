@@ -104,6 +104,8 @@ function createContext(parameters = {}) {
     response: {},
     getCredentials: async () => context.credentials,
     getHeaderData: () => context.headers,
+    getNode: () => ({ name: 'GnoPulse', type: 'gnoPulse', parameters: {} }),
+    continueOnFail: () => false,
     getInputData: () => [{ json: {} }, { json: {} }],
     // Hooks pass (name, fallback); execute passes (name, index, fallback).
     getNodeParameter: (name, ...rest) => context.parameters[name] ?? rest.at(-1),

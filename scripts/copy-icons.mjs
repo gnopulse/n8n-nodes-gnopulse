@@ -1,5 +1,3 @@
-import { copyFile } from 'node:fs/promises';
+import { cp } from 'node:fs/promises';
 
-for (const node of ['GnoPulse', 'GnoPulseTrigger']) {
-  await copyFile('nodes/gnopulse.svg', `dist/nodes/${node}/gnopulse.svg`);
-}
+await cp('icons', 'dist/icons', { recursive: true });

@@ -22,10 +22,8 @@ export class DeliveryRejectedError extends Error {
 async function readRawBody(context: IWebhookFunctions): Promise<Buffer> {
   const request = context.getRequestObject();
   if (!request.rawBody && typeof request.readRawBody === 'function') {
-    try {
-      await request.readRawBody();
-    }
-    catch {
+    const isRead = await request.readRawBody().then(() => true, () => false);
+    if (!isRead) {
       throw new DeliveryRejectedError(503);
     }
   }
@@ -67,6 +65,15 @@ async function findRegistration(
   throw new DeliveryRejectedError(secretUnavailable ? 503 : 401);
 }
 
+function parseBody(rawBody: Buffer): Partial<Delivery> | null {
+  try {
+    return JSON.parse(rawBody.toString('utf8'));
+  }
+  catch {
+    return null;
+  }
+}
+
 function isDelivery(body: Partial<Delivery> | null): body is Delivery {
   return (
     typeof body?.event?.id === 'string'
@@ -92,14 +99,7 @@ function matchesHeaders({ event, delivery }: Delivery, headers: IDataObject): bo
 export async function receiveDelivery(context: IWebhookFunctions): Promise<Delivery> {
   const rawBody = await readRawBody(context);
   const registration = await findRegistration(context, rawBody);
-
-  let body;
-  try {
-    body = JSON.parse(rawBody.toString('utf8'));
-  }
-  catch {
-    throw new DeliveryRejectedError(401);
-  }
+  const body = parseBody(rawBody);
   if (!isDelivery(body) || !matchesHeaders(body, context.getHeaderData() as IDataObject)) {
     throw new DeliveryRejectedError(401);
   }

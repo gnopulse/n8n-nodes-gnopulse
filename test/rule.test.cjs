@@ -54,12 +54,14 @@ describe('parseRollingWindow', () => {
 
 describe('rolling window fields', () => {
   const { description } = new GnoPulseTrigger();
+  const { options } = description.properties.find(property => property.name === 'options');
   const isShown = (name, template) =>
     NodeHelpers.displayParameter(
-      { template },
-      description.properties.find(property => property.name === name),
+      {},
+      options.find(option => option.name === name),
       { typeVersion: 1 },
       description,
+      { template },
     );
 
   for (const name of ['windowCount', 'windowMinutes']) {

@@ -12,27 +12,36 @@ export interface Page {
   cursor: string;
 }
 
-export function readPath(operation: string, resource: string): string {
-  switch (operation) {
-    case 'blocks':
-    case 'transactions':
-    case 'pools':
-      return `/${operation}`;
-    case 'transaction':
-      if (!TX_HASH_PATTERN.test(resource)) {
+// `read` is the resource and the operation, such as `block:getAll`.
+export function readPath(read: string, getParameter: (name: string) => string): string {
+  switch (read) {
+    case 'block:getAll':
+      return '/blocks';
+    case 'pool:getAll':
+      return '/pools';
+    case 'transaction:getAll':
+      return '/transactions';
+    case 'transaction:get': {
+      const hash = getParameter('transactionHash');
+      if (!TX_HASH_PATTERN.test(hash)) {
         throw new Error('Enter a transaction hash');
       }
-      return `/transactions/${encodeURIComponent(resource)}`;
-    case 'walletTransfers':
-      if (!ADDRESS_PATTERN.test(resource)) {
+      return `/transactions/${encodeURIComponent(hash)}`;
+    }
+    case 'wallet:getTransfers': {
+      const address = getParameter('address');
+      if (!ADDRESS_PATTERN.test(address)) {
         throw new Error('Enter a gno address');
       }
-      return `/wallets/${resource}/transfers`;
-    case 'tokenHolders':
-      if (!TOKEN_PATH_PATTERN.test(resource) || resource.includes('..')) {
+      return `/wallets/${address}/transfers`;
+    }
+    case 'token:getHolders': {
+      const path = getParameter('path');
+      if (!TOKEN_PATH_PATTERN.test(path) || path.includes('..')) {
         throw new Error('Enter a token path');
       }
-      return `/tokens/${encodeURIComponent(resource)}/holders`;
+      return `/tokens/${encodeURIComponent(path)}/holders`;
+    }
     default:
       throw new Error('Unknown read operation');
   }
@@ -42,7 +51,7 @@ const isIntegerBetween = (value: number, min: number, max: number): boolean =>
   Number.isInteger(value) && value >= min && value <= max;
 
 export function readQuery(
-  operation: string,
+  read: string,
   { limit, offset, cursor }: Page,
 ): Record<string, string | number> {
   if (
@@ -53,8 +62,8 @@ export function readQuery(
     throw new Error('Invalid pagination');
   }
 
-  const usesOffset = operation === 'pools' || operation === 'tokenHolders';
-  const usesCursor = !usesOffset && operation !== 'transaction';
+  const usesOffset = read === 'pool:getAll' || read === 'token:getHolders';
+  const usesCursor = !usesOffset && read !== 'transaction:get';
   if ((cursor && !usesCursor) || (offset && !usesOffset)) {
     throw new Error('This operation does not use that pagination parameter');
   }

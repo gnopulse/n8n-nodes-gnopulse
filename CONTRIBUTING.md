@@ -19,6 +19,7 @@ npm ci
 | `nodes/` | The trigger and read nodes, as n8n loads them |
 | `credentials/` | The API key credential |
 | `lib/` | API client, rule parsing, registration, delivery and signature checks |
+| `icons/` | The light and dark icons |
 | `test/` | Tests, one file per concern |
 
 ## Making changes
@@ -39,7 +40,7 @@ Changes to registration or delivery need a run in a real n8n: activate, receive 
 
 ## Code style
 
-- ESLint defines the format. `npm run lint:fix` applies it.
+- ESLint defines the format and includes the rules n8n applies to verified packages. `npm run lint:fix` applies it.
 - Follow the patterns already in the codebase.
 - Use full, descriptive names and small functions.
 - Comment only what the code cannot show.
@@ -52,6 +53,10 @@ Commits and pull request titles follow [Conventional Commits](https://www.conven
 - `feat: add a rolling window to the trigger`
 - `fix: accept headers added by the host`
 - `docs: update the test status`
+
+## Releasing
+
+Set the version in `package.json`, merge it to `main`, then push a tag with the same version, such as `0.2.0`. GitHub Actions publishes the package to npm with a provenance statement. n8n does not verify packages published any other way.
 
 ## API keys
 

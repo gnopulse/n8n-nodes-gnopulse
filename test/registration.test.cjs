@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { beforeEach, describe, it } = require('node:test');
 
-const { ApiError } = require('../dist/lib/api');
+const { apiStatus } = require('../dist/lib/api');
 const { GnoPulseTrigger } = require('../dist/nodes/GnoPulseTrigger/GnoPulseTrigger.node');
 const { API_KEY, createContext, SECRET } = require('./support.cjs');
 
@@ -177,7 +177,7 @@ describe('trigger registration', () => {
       api.beforeReply = () => {
         throw { httpCode: '429' };
       };
-      await assert.rejects(run('checkExists'), error => error instanceof ApiError && error.status === 429);
+      await assert.rejects(run('checkExists'), error => apiStatus(error) === 429);
     });
   });
 
@@ -225,14 +225,14 @@ describe('trigger registration', () => {
     });
 
     it('is sent in seconds', async () => {
-      Object.assign(context.parameters, { windowCount: 5, windowMinutes: 10 });
+      context.parameters.options = { windowCount: 5, windowMinutes: 10 };
       await run('create');
       assert.deepEqual(api.posted('/events/rules').window, { count_gte: 5, within_secs: 600 });
       assert.equal(await run('checkExists'), true);
     });
 
     it('is compared with the rule', async () => {
-      Object.assign(context.parameters, { windowCount: 5, windowMinutes: 10 });
+      context.parameters.options = { windowCount: 5, windowMinutes: 10 };
       await run('create');
       api.rules.get('rul_2').window = null;
       assert.equal(await run('checkExists'), false);
@@ -242,8 +242,7 @@ describe('trigger registration', () => {
       Object.assign(context.parameters, {
         template: 'realm_failure_spike',
         params: '{"pkg_path":"gno.land/r/demo/app"}',
-        windowCount: 5,
-        windowMinutes: 10,
+        options: { windowCount: 5, windowMinutes: 10 },
       });
       await run('create');
       assert.equal('window' in api.posted('/events/rules'), false);

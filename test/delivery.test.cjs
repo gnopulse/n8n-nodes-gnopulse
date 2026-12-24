@@ -119,7 +119,7 @@ describe('trigger webhook', () => {
     });
 
     it('start the workflow when included', async () => {
-      context.parameters.includeTests = true;
+      context.parameters.options = { includeTests: true };
       signRequest(context, body);
       assert.ok((await trigger.webhook.call(context)).workflowData);
     });

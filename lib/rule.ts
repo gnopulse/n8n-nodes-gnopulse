@@ -1,4 +1,5 @@
 import type { IDataObject } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
 
 const MAX_COUNT = 1_000_000;
 const MAX_WINDOW_MINUTES = 1440;
@@ -48,15 +49,9 @@ export function parseTemplateName(value: unknown): string {
 }
 
 export function parseTemplateParams(value: unknown): IDataObject {
-  let params: unknown = value;
-  if (typeof value === 'string') {
-    try {
-      params = JSON.parse(value);
-    }
-    catch {
-      throw new Error('Template parameters must be a JSON object');
-    }
-  }
+  const params: unknown = typeof value === 'string'
+    ? jsonParse(value, { errorMessage: 'Template parameters must be a JSON object' })
+    : value;
   if (!params || typeof params !== 'object' || Array.isArray(params)) {
     throw new Error('Template parameters must be a JSON object');
   }

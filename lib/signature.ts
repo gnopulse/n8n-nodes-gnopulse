@@ -7,7 +7,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 
-const KEY_SALT = 'gnopulse-n8n-webhook-secret-v1';
+const HKDF_SALT = 'gnopulse-n8n-webhook-secret-v1';
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 
@@ -18,7 +18,7 @@ const MAX_CLOCK_SKEW_SECS = 300;
 const MAX_SIGNATURES = 2;
 
 function deriveKey(apiKey: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', apiKey, KEY_SALT, '', 32));
+  return Buffer.from(hkdfSync('sha256', apiKey, HKDF_SALT, '', 32));
 }
 
 export function seal(secret: string, apiKey: string, endpointId: string): string {

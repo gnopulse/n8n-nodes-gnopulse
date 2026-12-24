@@ -1,9 +1,17 @@
-import type { IAuthenticateGeneric, ICredentialType, INodeProperties } from 'n8n-workflow';
+import type {
+  IAuthenticateGeneric,
+  Icon,
+  ICredentialTestRequest,
+  ICredentialType,
+  INodeProperties,
+} from 'n8n-workflow';
 
 export class GnoPulseApi implements ICredentialType {
   name = 'gnoPulseApi';
 
   displayName = 'GnoPulse API';
+
+  icon: Icon = { light: 'file:../icons/gnopulse.svg', dark: 'file:../icons/gnopulse.dark.svg' };
 
   documentationUrl = 'https://gnopulse.xyz/quickstart';
 
@@ -31,5 +39,14 @@ export class GnoPulseApi implements ICredentialType {
   authenticate: IAuthenticateGeneric = {
     type: 'generic',
     properties: { headers: { 'X-API-Key': '={{$credentials.apiKey}}' } },
+  };
+
+  test: ICredentialTestRequest = {
+    request: {
+      baseURL: '={{$credentials.network === "onyx" ? "https://gnopulse.xyz/onyx" : "https://gnopulse.xyz"}}',
+      url: '/api/v2/blocks',
+      qs: { limit: 1 },
+      disableFollowRedirect: true,
+    },
   };
 }

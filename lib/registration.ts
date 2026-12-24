@@ -6,8 +6,9 @@ import type {
   IHookFunctions,
   IWebhookFunctions,
 } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 
-import { ApiError, apiRequest, credentialScope } from './api';
+import { apiRequest, apiStatus, credentialScope, toNodeError } from './api';
 import {
   parseRollingWindow,
   parseTemplateName,
@@ -106,11 +107,8 @@ function readConfiguration(context: IHookFunctions): Configuration {
   const callback = callbackUrl(context);
   const template = parseTemplateName(context.getNodeParameter('template', 'address_activity'));
   const params = parseTemplateParams(context.getNodeParameter('params', '{}'));
-  const window = parseRollingWindow(
-    template,
-    context.getNodeParameter('windowCount', 0),
-    context.getNodeParameter('windowMinutes', 0),
-  );
+  const { windowCount, windowMinutes } = context.getNodeParameter('options', {}) as IDataObject;
+  const window = parseRollingWindow(template, windowCount, windowMinutes);
   const fingerprint = sha256(canonicalJson({ callback, template, params, ...(window && { window }) }));
   return { callback, template, params, window, fingerprint };
 }
@@ -140,8 +138,8 @@ async function deleteResource(
     await apiRequest(context, 'POST', `${resourcePath(kind, id)}/delete`, {});
   }
   catch (error) {
-    if (!(error instanceof ApiError && error.status === 404)) {
-      throw error;
+    if (apiStatus(error) !== 404) {
+      throw toNodeError(context.getNode(), error);
     }
   }
 }
@@ -229,10 +227,10 @@ export async function registrationExists(context: IHookFunctions): Promise<boole
     return matchesConfiguration(endpoint, rule, configuration);
   }
   catch (error) {
-    if (error instanceof ApiError && error.status === 404) {
+    if (apiStatus(error) === 404) {
       return false;
     }
-    throw error;
+    throw toNodeError(context.getNode(), error);
   }
 }
 
@@ -320,15 +318,16 @@ export async function createRegistration(context: IHookFunctions): Promise<boole
   }
   catch (error) {
     // n8n discards static data when activation fails, so nothing can be left for later.
-    const status = error instanceof ApiError ? error.status : 0;
+    const status = apiStatus(error);
     const rolledBack = await rollBack(context, registration, status);
     if (rolledBack) {
       delete registrations[slot];
     }
     saveRegistrations(context, registrations);
-    throw new Error(activationMessage(status, rolledBack, registration.marker), {
-      cause: error,
-    });
+    throw new NodeOperationError(
+      context.getNode(),
+      activationMessage(status, rolledBack, registration.marker),
+    );
   }
   saveRegistrations(context, registrations);
   return true;

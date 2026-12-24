@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { beforeEach, describe, it } = require('node:test');
+const { inspect } = require('node:util');
 
-const { ApiError, apiRequest } = require('../dist/lib/api');
+const { apiRequest, apiStatus } = require('../dist/lib/api');
 const { GnoPulse } = require('../dist/nodes/GnoPulse/GnoPulse.node');
 const { n8n } = require('../package.json');
 const { API_KEY, createContext } = require('./support.cjs');
@@ -53,7 +54,7 @@ describe('apiRequest', () => {
     };
     await assert.rejects(
       apiRequest(context, 'GET', '/blocks'),
-      error => error.status === 401 && !JSON.stringify([error, error.message]).includes(API_KEY),
+      error => apiStatus(error) === 401 && !inspect(error, { depth: null }).includes(API_KEY),
     );
   });
 
@@ -61,7 +62,7 @@ describe('apiRequest', () => {
     context.helpers.httpRequestWithAuthentication = async () => API_KEY;
     await assert.rejects(
       apiRequest(context, 'GET', '/blocks'),
-      error => error instanceof ApiError && !error.message.includes(API_KEY),
+      error => apiStatus(error) === 502 && !inspect(error, { depth: null }).includes(API_KEY),
     );
   });
 });
@@ -77,7 +78,7 @@ describe('read node', () => {
   };
 
   it('returns one untouched response per input item', async () => {
-    const items = await execute({ operation: 'transactions' });
+    const items = await execute({ resource: 'transaction', operation: 'getAll' });
     assert.deepEqual(items.map(item => item.pairedItem), [{ item: 0 }, { item: 1 }]);
     assert.deepEqual(items[0].json, {
       data: [{ amount_raw: '900719925474099312345' }],
@@ -85,16 +86,22 @@ describe('read node', () => {
     });
   });
 
-  for (const [operation, resource, url, qs] of [
-    ['blocks', '', '/blocks', { limit: 50 }],
-    ['transactions', '', '/transactions', { limit: 50 }],
-    ['pools', '', '/pools', { limit: 50, offset: 0 }],
-    ['transaction', TX_HASH, `/transactions/${TX_HASH}`, {}],
-    ['walletTransfers', ADDRESS, `/wallets/${ADDRESS}/transfers`, { limit: 50 }],
-    ['tokenHolders', TOKEN_PATH, `/tokens/${encodeURIComponent(TOKEN_PATH)}/holders`, { limit: 50, offset: 0 }],
+  for (const [resource, operation, parameters, url, qs] of [
+    ['block', 'getAll', {}, '/blocks', { limit: 50 }],
+    ['transaction', 'getAll', {}, '/transactions', { limit: 50 }],
+    ['pool', 'getAll', {}, '/pools', { limit: 50, offset: 0 }],
+    ['transaction', 'get', { transactionHash: TX_HASH }, `/transactions/${TX_HASH}`, {}],
+    ['wallet', 'getTransfers', { address: ADDRESS }, `/wallets/${ADDRESS}/transfers`, { limit: 50 }],
+    [
+      'token',
+      'getHolders',
+      { path: TOKEN_PATH },
+      `/tokens/${encodeURIComponent(TOKEN_PATH)}/holders`,
+      { limit: 50, offset: 0 },
+    ],
   ]) {
-    it(`reads ${operation}`, async () => {
-      await execute({ operation, resource });
+    it(`reads ${resource}:${operation}`, async () => {
+      await execute({ resource, operation, ...parameters });
       const [request] = context.api.requests;
       assert.equal(request.method, 'GET');
       assert.equal(request.url, `https://gnopulse.xyz/api/v2${url}`);
@@ -103,22 +110,32 @@ describe('read node', () => {
   }
 
   it('sends the cursor as before', async () => {
-    await execute({ operation: 'blocks', cursor: 'opaque' });
+    await execute({ resource: 'block', operation: 'getAll', options: { cursor: 'opaque' } });
     assert.deepEqual(context.api.requests[0].qs, { limit: 50, before: 'opaque' });
   });
 
   for (const parameters of [
-    { operation: 'pools', cursor: 'opaque' },
-    { operation: 'transactions', offset: 1 },
-    { operation: 'transactions', limit: 101 },
-    { operation: 'transaction', resource: 'bad' },
-    { operation: 'walletTransfers', resource: 'bad' },
-    { operation: 'tokenHolders', resource: 'https://evil.example' },
-    { operation: 'broadcast' },
+    { resource: 'pool', operation: 'getAll', options: { cursor: 'opaque' } },
+    { resource: 'transaction', operation: 'getAll', options: { offset: 1 } },
+    { resource: 'transaction', operation: 'getAll', limit: 101 },
+    { resource: 'transaction', operation: 'get', transactionHash: 'bad' },
+    { resource: 'wallet', operation: 'getTransfers', address: 'bad' },
+    { resource: 'token', operation: 'getHolders', path: 'https://evil.example' },
+    { resource: 'transaction', operation: 'broadcast' },
   ]) {
     it(`rejects ${JSON.stringify(parameters)}`, async () => {
-      await assert.rejects(execute(parameters));
+      await assert.rejects(execute(parameters), error => error.context.itemIndex === 0);
       assert.equal(context.api.requests.length, 0);
     });
   }
+
+  it('returns an error per item when the node continues on failure', async () => {
+    context = createContext({ resource: 'transaction', operation: 'get', transactionHash: 'bad' });
+    context.continueOnFail = () => true;
+    const [items] = await node.execute.call(context);
+    assert.deepEqual(items, [0, 1].map(item => ({
+      json: { error: 'Enter a transaction hash' },
+      pairedItem: { item },
+    })));
+  });
 });
