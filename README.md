@@ -84,17 +84,17 @@ Each input item returns one page as `{ data, meta }`. Blocks, transactions and w
 
 ## Test status
 
-Last checked on 2026-12-23 with n8n 2.50.19, against the live mainnet API with a free key:
+Last checked on 2026-12-23 with n8n 2.50.19, against the live mainnet API:
 
 - Installing the package, activating, restarting n8n, and deactivating with full cleanup.
 - Real chain events delivered as they happened, to an active workflow and to the editor's test listener.
 - Refusal of a forged delivery.
 - All six read operations.
 - Refusal of a rolling window on a free key, with nothing left behind.
+- A rolling window on a paid plan's limits: it fired once on the third match, and later matches in the same period did not fire it again.
 
 Not tested on a real host:
 
-- A rolling window that fires, which needs Pro or credits. Sending one was only checked against a local stand-in for the API.
 - The Onyx network.
 - Other n8n versions, queue mode and multiple main instances.
 
